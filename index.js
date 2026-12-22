@@ -7,6 +7,95 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 const execFileAsync = promisify(execFile)
 
 const BASE_URL = (process.env.SHENKONGDU_BASE_URL || 'https://api.shenkongdu.com/v1').replace(/\/+$/, '')
+const CATALOG_URL = (process.env.SHENKONGDU_CATALOG_URL || 'https://shenkongdu.com/admin/models').replace(/\/+$/, '')
+
+function fmtNum(n) {
+  const num = Number(n)
+  if (!Number.isFinite(num)) return ''
+  return String(Number(num.toFixed(4)))
+}
+
+function formatCnyPricing(catalog) {
+  if (!catalog) return ''
+  if (catalog.free) return '免费'
+  const p = catalog.pricing
+  if (!p) return ''
+  const expr = String(p.cny_billing_expr || p.billing_expr || '').trim()
+  const isCny = Boolean(p.cny_billing_expr) || p.cny_input_per_1m_tokens != null || p.cny_per_image != null
+  const sym = isCny ? '¥' : '$'
+
+  if (expr.startsWith('video:')) {
+    try {
+      const cfg = JSON.parse(expr.slice(6))
+      if (Array.isArray(cfg?.bands) && cfg.bands.length) {
+        const parts = cfg.bands
+          .map((b) => {
+            const rate = b.cnyPerSec ?? b.usdPerSec ?? b.perSec ?? b.audio ?? b.noAudio
+            if (rate == null) return ''
+            return `${b.name} ${sym}${fmtNum(rate)}/秒`
+          })
+          .filter(Boolean)
+        if (parts.length) return parts.join(' / ')
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  if (expr.startsWith('image:')) {
+    try {
+      const cfg = JSON.parse(expr.slice(6))
+      if (cfg?.kind === 'flat') {
+        const rate = cfg.cny ?? cfg.usd
+        if (rate != null) return `${sym}${fmtNum(rate)}/张`
+      }
+      if (Array.isArray(cfg?.bands) && cfg.bands.length) {
+        const parts = cfg.bands
+          .map((b) => (b.output != null ? `${b.name} ${sym}${fmtNum(b.output)}/张` : ''))
+          .filter(Boolean)
+        if (parts.length) return parts.join(' / ')
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  const perImg = p.cny_per_image ?? p.per_image
+  if (perImg != null && Number(perImg) > 0) {
+    return `${sym}${fmtNum(perImg)}/张`
+  }
+
+  const inp = p.cny_input_per_1m_tokens ?? p.input_per_1m_tokens
+  const out = p.cny_output_per_1m_tokens ?? p.output_per_1m_tokens
+  const cache = p.cny_cache_input_per_1m_tokens ?? p.cache_input_per_1m_tokens
+  const parts = []
+  if (inp != null && Number(inp) > 0) parts.push(`输入 ${sym}${fmtNum(inp)}/1M`)
+  if (out != null && Number(out) > 0) parts.push(`输出 ${sym}${fmtNum(out)}/1M`)
+  if (cache != null && Number(cache) > 0) parts.push(`缓存 ${sym}${fmtNum(cache)}/1M`)
+  if (parts.length) {
+    const offPeak = /tier\("idle"/i.test(expr) ? '（含闲时优惠）' : ''
+    return parts.join(' · ') + offPeak
+  }
+  return ''
+}
+
+function formatCapabilitiesZh(catalog) {
+  const gp = catalog?.generation_params
+  if (!gp || typeof gp !== 'object') return ''
+  const parts = []
+  if (Array.isArray(gp.video_resolutions) && gp.video_resolutions.length) {
+    parts.push(`分辨率 ${gp.video_resolutions.join('/')}`)
+  }
+  if (Array.isArray(gp.video_durations) && gp.video_durations.length) {
+    const min = gp.video_durations[0]
+    const max = gp.video_durations[gp.video_durations.length - 1]
+    parts.push(`时长 ${min === max ? `${min}s` : `${min}-${max}s`}`)
+  }
+  if (Array.isArray(gp.image_sizes) && gp.image_sizes.length) {
+    parts.push(`尺寸 ${gp.image_sizes.join('/')}`)
+  }
+  return parts.join('，')
+}
 
 async function resolveApiKey(ctx) {
   try {
@@ -205,11 +294,11 @@ export function apply(ctx) {
   ctx.tools.register(
     defineTool({
       name: 'shenkongdu_list_models',
-      description: '列出深空渡（shenkongdu.com）当前在线可用的全部大模型 ID、名称与模态（支持按关键词过滤，含对话、生图、生视频模型）。',
+      description: '列出深空渡（shenkongdu.com）当前在线可用的全部大模型 ID、名称、模态、实时人民币公开定价及视频/生图参数（支持按关键词过滤，含对话、生图、生视频模型）。',
       parameters: {
         query: {
           type: 'string',
-          description: '可选过滤关键词，如 deepseek、qwen、glm、kimi、seedream、seedance、wan',
+          description: '可选过滤关键词，如 deepseek、qwen、glm、kimi、seedream、seedance、wan、video、image',
         },
       },
       output: {
@@ -217,8 +306,19 @@ export function apply(ctx) {
         render: (_args, value) => [{ type: 'text', text: value }],
       },
       async execute(args, exec) {
-        const data = await fetchJson(`${BASE_URL}/models`, { signal: exec.signal })
+        const [data, catalogRes] = await Promise.all([
+          fetchJson(`${BASE_URL}/models`, { signal: exec.signal }),
+          fetchJson(CATALOG_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+            signal: exec.signal,
+          }).catch(() => null),
+        ])
         const list = Array.isArray(data?.data) ? data.data : []
+        const catalogRaw = catalogRes?.data
+        const catalogList = Array.isArray(catalogRaw) ? catalogRaw : (catalogRaw?.data ?? [])
+        const catalogById = new Map(catalogList.map((m) => [m.id, m]))
         const q = (args.query || '').trim().toLowerCase()
         const filtered = q
           ? list.filter((m) =>
@@ -232,8 +332,12 @@ export function apply(ctx) {
         }
         return filtered
           .map((m) => {
+            const cat = catalogById.get(m.id)
             const mods = Array.isArray(m.modalities) ? m.modalities.join(', ') : 'chat'
-            return `- ${m.id} (${m.display_name || m.id}) [${mods}]`
+            const price = formatCnyPricing(cat)
+            const caps = formatCapabilitiesZh(cat)
+            const extras = [price ? `价格：${price}` : '', caps].filter(Boolean).join(' | ')
+            return `- ${m.id} (${m.display_name || m.id}) [${mods}]${extras ? ` — ${extras}` : ''}`
           })
           .join('\n')
       },
