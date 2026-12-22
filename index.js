@@ -88,16 +88,29 @@ function resolveWorkspaceDir(exec) {
   return process.cwd()
 }
 
-async function downloadToFile(url, savePath, signal) {
+async function downloadToFile(url, savePath, signal, timeoutMs = 25_000) {
   const target = resolve(String(savePath).trim())
-  const res = await fetch(url, { signal })
-  if (!res.ok) {
-    throw new Error(`下载失败（HTTP ${res.status}）`)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new Error(`下载超时（>${Math.round(timeoutMs / 1000)}s）`)), timeoutMs)
+  const onAbort = () => controller.abort(signal.reason)
+  if (signal?.aborted) {
+    clearTimeout(timer)
+    throw signal.reason || new Error('Aborted')
   }
-  const buf = Buffer.from(await res.arrayBuffer())
-  await mkdir(dirname(target), { recursive: true })
-  await writeFile(target, buf)
-  return { path: target, bytes: buf.length }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  try {
+    const res = await fetch(url, { signal: controller.signal })
+    if (!res.ok) {
+      throw new Error(`下载失败（HTTP ${res.status}）`)
+    }
+    const buf = Buffer.from(await res.arrayBuffer())
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, buf)
+    return { path: target, bytes: buf.length }
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
 }
 
 async function tryExtractVideoPreview(videoPath) {
@@ -268,7 +281,7 @@ export function apply(ctx) {
               i === 0 && args.save_path && String(args.save_path).trim()
                 ? String(args.save_path).trim()
                 : join(wsDir, `shenkongdu_image_${stamp}${urls.length > 1 ? `_${i + 1}` : ''}.png`)
-            const saved = await downloadToFile(urls[i], target, exec.signal)
+            const saved = await downloadToFile(urls[i], target, exec.signal, 25_000)
             savedPaths.push(saved.path)
           } catch {
             // keep URL output if local save fails
@@ -374,7 +387,7 @@ export function apply(ctx) {
               ? String(args.save_path).trim()
               : join(resolveWorkspaceDir(exec), `shenkongdu_${finalJob.id || Date.now()}.mp4`)
           try {
-            savedFile = await downloadToFile(finalJob.url, target, exec.signal)
+            savedFile = await downloadToFile(finalJob.url, target, exec.signal, 45_000)
             previewPath = await tryExtractVideoPreview(savedFile.path)
           } catch {
             // fallback to URL-only output
