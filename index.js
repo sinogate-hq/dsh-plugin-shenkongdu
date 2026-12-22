@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, extname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
@@ -86,6 +86,31 @@ function resolveWorkspaceDir(exec) {
     }
   }
   return process.cwd()
+}
+
+function detectImageMime(buf, filePath) {
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg'
+  if (buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png'
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp'
+  if (buf.length >= 2 && buf[0] === 0x42 && buf[1] === 0x4d) return 'image/bmp'
+  const ext = extname(filePath).toLowerCase()
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.bmp') return 'image/bmp'
+  return 'image/png'
+}
+
+async function resolveImageInput(rawInput, exec) {
+  const val = rawInput ? String(rawInput).trim() : ''
+  if (!val) return ''
+  if (/^(https?:\/\/|data:)/i.test(val)) return val
+  const filePath = resolve(resolveWorkspaceDir(exec), val)
+  const buf = await readFile(filePath)
+  if (buf.length > 20 * 1024 * 1024) {
+    throw new Error(`本地参考图超过 20MB 上限：${filePath}`)
+  }
+  const mime = detectImageMime(buf, filePath)
+  return `data:${mime};base64,${buf.toString('base64')}`
 }
 
 async function downloadToFile(url, savePath, signal, timeoutMs = 25_000) {
@@ -236,7 +261,7 @@ export function apply(ctx) {
         },
         image_url: {
           type: 'string',
-          description: '可选：参考图公网 HTTPS URL 或 data URL；传入后自动执行图生图/修图',
+          description: '可选：参考图公网 HTTPS URL、data URL，或本地图片文件路径（如 product.png / D:\\img\\a.jpg，插件自动读取转码）；传入后自动执行图生图/修图',
         },
         save_path: {
           type: 'string',
@@ -250,13 +275,14 @@ export function apply(ctx) {
       async execute(args, exec) {
         const apiKey = await requireApiKey(ctx)
         const model = args.model || 'dola-seedream-5-5-261028'
-        const hasRef = Boolean(args.image_url && String(args.image_url).trim())
+        const resolvedRef = await resolveImageInput(args.image_url, exec)
+        const hasRef = Boolean(resolvedRef)
         const body = {
           model,
           prompt: args.prompt,
         }
         if (args.size) body.size = args.size
-        if (hasRef) body.image = String(args.image_url).trim()
+        if (hasRef) body.image = resolvedRef
         const endpoint = hasRef ? `${BASE_URL}/images/edits` : `${BASE_URL}/images/generations`
         const data = await fetchJson(endpoint, {
           method: 'POST',
@@ -315,7 +341,7 @@ export function apply(ctx) {
         },
         image_url: {
           type: 'string',
-          description: '可选：首帧图片公网 HTTPS URL 或 data URL，传入后自动走图生视频（i2v）',
+          description: '可选：首帧图片公网 HTTPS URL、data URL，或本地图片文件路径（插件自动读取转码）；传入后自动走图生视频（i2v）',
         },
         duration: {
           type: 'number',
@@ -351,7 +377,7 @@ export function apply(ctx) {
           duration: Number(args.duration) > 0 ? Math.round(Number(args.duration)) : 5,
           resolution: (args.resolution || '720P').trim(),
         }
-        const imageUrl = args.image_url ? String(args.image_url).trim() : ''
+        const imageUrl = await resolveImageInput(args.image_url, exec)
         if (imageUrl) {
           body.image_url = imageUrl
         }
