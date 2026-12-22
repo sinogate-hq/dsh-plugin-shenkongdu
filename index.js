@@ -15,6 +15,58 @@ function fmtNum(n) {
   return String(Number(num.toFixed(4)))
 }
 
+function formatTierRatesZh(formula, sym) {
+  const pick = (re) => {
+    const m = formula.match(re)
+    return m ? Number(m[1]) : null
+  }
+  const p = pick(/\bp\s*\*\s*([\d.]+)/)
+  const c = pick(/\bc\s*\*\s*([\d.]+)/)
+  const cr = pick(/\bcr\s*\*\s*([\d.]+)/)
+  const cc = pick(/\bcc\s*\*\s*([\d.]+)/)
+  const parts = []
+  if (p != null) parts.push(`输入${sym}${fmtNum(p)}`)
+  if (c != null) parts.push(`输出${sym}${fmtNum(c)}`)
+  if (cr != null) parts.push(`缓存读${sym}${fmtNum(cr)}`)
+  if (cc != null) parts.push(`缓存写${sym}${fmtNum(cc)}`)
+  return parts.join('/')
+}
+
+function formatChatBillingExprZh(expr, sym) {
+  const tiers = []
+  const re = /tier\(\s*"([^"]+)"\s*,\s*([^)]+)\)/g
+  let m
+  while ((m = re.exec(expr)) !== null) {
+    const rates = formatTierRatesZh(m[2], sym)
+    if (rates) tiers.push({ name: m[1], rates })
+  }
+  if (!tiers.length) return ''
+
+  const peak = tiers.find((t) => t.name === 'peak')
+  const idle = tiers.find((t) => t.name === 'idle')
+  if (peak && idle) {
+    let windowHint = ''
+    if (/weekday\([^)]*\)\s*>=\s*1[\s\S]*hour\([^)]*\)\s*>=\s*9[\s\S]*hour\([^)]*\)\s*<\s*18/.test(expr)) {
+      windowHint = '(工作日09-12/14-18点)'
+    } else if (/hour\([^)]*\)\s*>=\s*8[\s\S]*hour\([^)]*\)\s*<\s*22/.test(expr)) {
+      windowHint = '(08-22点)'
+    }
+    return `峰时${windowHint} ${peak.rates}；闲时 ${idle.rates}（每1M tokens）`
+  }
+
+  const lenMatch = expr.match(/len\s*<=\s*(\d+)/)
+  if (lenMatch && tiers.length >= 2) {
+    const n = Number(lenMatch[1])
+    const threshold = n >= 1000 && n % 1000 === 0 ? `${n / 1000}K` : String(n)
+    return `≤${threshold} ${tiers[0].rates}；>${threshold} ${tiers[1].rates}（每1M tokens）`
+  }
+
+  if (tiers.length === 1) {
+    return `${tiers[0].rates}（每1M tokens）`
+  }
+  return `${tiers.map((t) => `${t.name} ${t.rates}`).join('；')}（每1M tokens）`
+}
+
 function formatCnyPricing(catalog) {
   if (!catalog) return ''
   if (catalog.free) return '免费'
@@ -60,6 +112,11 @@ function formatCnyPricing(catalog) {
     }
   }
 
+  if (expr && !expr.startsWith('video:') && !expr.startsWith('image:')) {
+    const tiered = formatChatBillingExprZh(expr, sym)
+    if (tiered) return tiered
+  }
+
   const perImg = p.cny_per_image ?? p.per_image
   if (perImg != null && Number(perImg) > 0) {
     return `${sym}${fmtNum(perImg)}/张`
@@ -69,12 +126,11 @@ function formatCnyPricing(catalog) {
   const out = p.cny_output_per_1m_tokens ?? p.output_per_1m_tokens
   const cache = p.cny_cache_input_per_1m_tokens ?? p.cache_input_per_1m_tokens
   const parts = []
-  if (inp != null && Number(inp) > 0) parts.push(`输入 ${sym}${fmtNum(inp)}/1M`)
-  if (out != null && Number(out) > 0) parts.push(`输出 ${sym}${fmtNum(out)}/1M`)
-  if (cache != null && Number(cache) > 0) parts.push(`缓存 ${sym}${fmtNum(cache)}/1M`)
+  if (inp != null && Number(inp) > 0) parts.push(`输入${sym}${fmtNum(inp)}`)
+  if (out != null && Number(out) > 0) parts.push(`输出${sym}${fmtNum(out)}`)
+  if (cache != null && Number(cache) > 0) parts.push(`缓存读${sym}${fmtNum(cache)}`)
   if (parts.length) {
-    const offPeak = /tier\("idle"/i.test(expr) ? '（含闲时优惠）' : ''
-    return parts.join(' · ') + offPeak
+    return `${parts.join('/')}（每1M tokens）`
   }
   return ''
 }
