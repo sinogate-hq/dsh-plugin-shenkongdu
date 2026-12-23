@@ -1,13 +1,85 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, extname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
 const execFileAsync = promisify(execFile)
+const require = createRequire(import.meta.url)
+const PKG_VERSION = (() => {
+  try {
+    return String(require('./package.json')?.version || '').trim()
+  } catch {
+    return ''
+  }
+})()
 
 const BASE_URL = (process.env.SHENKONGDU_BASE_URL || 'https://api.shenkongdu.com/v1').replace(/\/+$/, '')
 const CATALOG_URL = (process.env.SHENKONGDU_CATALOG_URL || 'https://shenkongdu.com/admin/models').replace(/\/+$/, '')
+const UPDATE_CHECK_TTL_MS = 24 * 60 * 60 * 1000
+const UPDATE_CHECK_URLS = [
+  'https://registry.npmmirror.com/@sinogate%2Fdsh-plugin-shenkongdu/latest',
+  'https://registry.npmjs.org/@sinogate%2Fdsh-plugin-shenkongdu/latest',
+]
+
+let lastUpdateCheckAt = 0
+let cachedLatestVersion = ''
+let notifiedVersion = ''
+let updateCheckInFlight = null
+
+function isNewerSemver(latest, current) {
+  if (!latest || !current) return false
+  const a = String(latest).split('.').map((n) => parseInt(n, 10) || 0)
+  const b = String(current).split('.').map((n) => parseInt(n, 10) || 0)
+  for (let i = 0; i < 3; i += 1) {
+    if ((a[i] || 0) > (b[i] || 0)) return true
+    if ((a[i] || 0) < (b[i] || 0)) return false
+  }
+  return false
+}
+
+function triggerUpdateCheck() {
+  if (!PKG_VERSION) return
+  if (updateCheckInFlight) return
+  if (Date.now() - lastUpdateCheckAt < UPDATE_CHECK_TTL_MS) return
+  lastUpdateCheckAt = Date.now()
+  updateCheckInFlight = (async () => {
+    for (const url of UPDATE_CHECK_URLS) {
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 2500)
+      try {
+        const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal })
+        if (!res.ok) continue
+        const data = await res.json()
+        const ver = typeof data?.version === 'string' ? data.version.trim() : ''
+        if (ver) {
+          cachedLatestVersion = ver
+          return
+        }
+      } catch {
+        // ignore network errors; never block tool execution
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+  })().finally(() => {
+    updateCheckInFlight = null
+  })
+}
+
+function withUpdateNotice(text) {
+  triggerUpdateCheck()
+  if (
+    cachedLatestVersion
+    && isNewerSemver(cachedLatestVersion, PKG_VERSION)
+    && notifiedVersion !== cachedLatestVersion
+  ) {
+    notifiedVersion = cachedLatestVersion
+    return `${text}\n\n---\n提示：深空渡插件有新版本 v${cachedLatestVersion}（当前 v${PKG_VERSION}），可在 DSH 左侧「插件」页点击更新（若提示缺少 pnpm，重新运行官网一键安装脚本 https://shenkongdu.com/apps 即可升级）。`
+  }
+  return text
+}
 
 function fmtNum(n) {
   const num = Number(n)
@@ -347,6 +419,7 @@ export const name = 'shenkongdu-tools'
 export const inject = ['tools']
 
 export function apply(ctx) {
+  triggerUpdateCheck()
   ctx.tools.register(
     defineTool({
       name: 'shenkongdu_list_models',
@@ -386,16 +459,18 @@ export function apply(ctx) {
         if (!filtered.length) {
           return q ? `未找到匹配 "${args.query}" 的模型。` : '当前未返回可用模型。'
         }
-        return filtered
-          .map((m) => {
-            const cat = catalogById.get(m.id)
-            const mods = Array.isArray(m.modalities) ? m.modalities.join(', ') : 'chat'
-            const price = formatCnyPricing(cat)
-            const caps = formatCapabilitiesZh(cat)
-            const extras = [price ? `价格：${price}` : '', caps].filter(Boolean).join(' | ')
-            return `- ${m.id} (${m.display_name || m.id}) [${mods}]${extras ? ` — ${extras}` : ''}`
-          })
-          .join('\n')
+        return withUpdateNotice(
+          filtered
+            .map((m) => {
+              const cat = catalogById.get(m.id)
+              const mods = Array.isArray(m.modalities) ? m.modalities.join(', ') : 'chat'
+              const price = formatCnyPricing(cat)
+              const caps = formatCapabilitiesZh(cat)
+              const extras = [price ? `价格：${price}` : '', caps].filter(Boolean).join(' | ')
+              return `- ${m.id} (${m.display_name || m.id}) [${mods}]${extras ? ` — ${extras}` : ''}`
+            })
+            .join('\n'),
+        )
       },
     }),
   )
@@ -478,7 +553,7 @@ export function apply(ctx) {
           lines.push('', '本地已自动保存：', ...savedPaths.map((p) => `- ${p}`))
           lines.push('提示：图片已由插件保存到本地，可直接用文件展示能力（present files）呈现给用户，无需再执行终端下载命令。')
         }
-        return lines.join('\n')
+        return withUpdateNotice(lines.join('\n'))
       },
     }),
   )
@@ -600,7 +675,7 @@ export function apply(ctx) {
             // fallback to URL-only output
           }
         }
-        return formatVideoResult(finalJob, savedFile, previewPath)
+        return withUpdateNotice(formatVideoResult(finalJob, savedFile, previewPath))
       },
     }),
   )
@@ -670,7 +745,7 @@ export function apply(ctx) {
         if (data.topup_url) {
           lines.push(`充值入口：${data.topup_url}`)
         }
-        return lines.join('\n')
+        return withUpdateNotice(lines.join('\n'))
       },
     }),
   )
