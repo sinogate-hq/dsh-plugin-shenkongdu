@@ -487,33 +487,42 @@ export function apply(ctx) {
     defineTool({
       name: 'shenkongdu_generate_video',
       description:
-        '调用深空渡视频生成 API（支持 Seedance 2.0 / 2.5、Wan 3.0 等文生视频与图生视频），默认自动等待成片并返回 MP4 下载链接。需配置 SHENKONGDU_API_KEY。',
+        '调用深空渡视频生成与视频编辑 API（支持 Seedance 2.0 / 2.5 / 2.6、Wan 3.0、HappyWan / HappyWan-Prime 等文生视频、图生视频与参考视频编辑），默认自动等待成片并返回 MP4 下载链接。需配置 SHENKONGDU_API_KEY。',
       parameters: {
         prompt: {
           type: 'string',
           required: true,
-          description: '视频画面与镜头运动描述（支持中英文）',
+          description: '视频画面、镜头运动或编辑描述（支持中英文；传入 reference_videos 时请在提示词中用“视频1”指代）',
         },
         model: {
           type: 'string',
           description:
-            '视频模型 ID，默认 dreamina-seedance-2-0-fast-260128（也可用 doubao-seedance-2-5-flash、doubao-seedance-2-5、wan3.0-video 等）',
+            '视频模型 ID，默认 dreamina-seedance-2-0-fast-260128（也可用 happywan、happywan-prime、doubao-seedance-2-5-flash、doubao-seedance-2-5、dreamina-seedance-2-6-261215、wan3.0-video 等）',
         },
         image_url: {
           type: 'string',
           description: '可选：首帧图片公网 HTTPS URL、data URL，或本地图片文件路径（插件自动读取转码）；传入后自动走图生视频（i2v）',
         },
+        reference_videos: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '可选：1–3 个公网 HTTPS 视频链接（如上一轮生成的 MP4 链接），用于 HappyWan / Wan 3.0 / Seedance 2.0/2.5 视频编辑（不支持本地路径或 base64）',
+        },
         duration: {
           type: 'number',
-          description: '视频时长（秒），默认 5',
+          description: '视频时长（秒），默认 5（不同模型上限不同，HappyWan 最高 45 秒、Wan 3.0 最高 30 秒）',
         },
         resolution: {
           type: 'string',
-          description: '清晰度：480P / 720P / 1080P，默认 720P',
+          description: '清晰度：480P / 720P / 1080P / 4K（视模型支持情况，如 HappyWan-Prime / Seedance 2.6 支持 4K），默认 720P',
         },
         ratio: {
           type: 'string',
-          description: '画面比例：16:9 / 9:16 / 1:1 / 4:3 / 3:4（Seedance 2.5 图生视频自动适配首帧比例，可不填）',
+          description: '画面比例：16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9（Seedance 2.5 图生视频自动适配首帧比例，可不填）',
+        },
+        audio: {
+          type: 'boolean',
+          description: '可选：是否生成同步声音（HappyWan / Wan 3.0 / Seedance 支持）',
         },
         wait: {
           type: 'boolean',
@@ -540,6 +549,18 @@ export function apply(ctx) {
         const imageUrl = await resolveImageInput(args.image_url, exec)
         if (imageUrl) {
           body.image_url = imageUrl
+        }
+        const rawRefVideos = Array.isArray(args.reference_videos)
+          ? args.reference_videos
+          : typeof args.reference_videos === 'string' && args.reference_videos.trim()
+            ? args.reference_videos.split(/[\s,]+/)
+            : []
+        const refVideos = rawRefVideos.map((v) => String(v || '').trim()).filter(Boolean)
+        if (refVideos.length > 0) {
+          body.reference_videos = refVideos
+        }
+        if (typeof args.audio === 'boolean') {
+          body.extra = { audio: args.audio }
         }
         const isSeedance25I2v = imageUrl && model.toLowerCase().includes('seedance-2-5')
         if (args.ratio && !isSeedance25I2v) {
