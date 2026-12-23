@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
@@ -373,6 +373,19 @@ function alignImageExt(filePath, actualExt) {
   return filePath
 }
 
+function detectVideoMime(buf, filePath) {
+  if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm'
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii').toLowerCase()
+    if (brand.startsWith('qt') || extname(filePath).toLowerCase() === '.mov') return 'video/quicktime'
+    return 'video/mp4'
+  }
+  const ext = extname(filePath).toLowerCase()
+  if (ext === '.webm') return 'video/webm'
+  if (ext === '.mov') return 'video/quicktime'
+  return 'video/mp4'
+}
+
 async function resolveImageInput(rawInput, exec) {
   const val = rawInput ? String(rawInput).trim() : ''
   if (!val) return ''
@@ -640,7 +653,7 @@ export function apply(ctx) {
         reference_videos: {
           type: 'array',
           items: { type: 'string' },
-          description: '可选：1–3 个公网 HTTPS 视频链接（如上一轮生成的 MP4 链接），用于 HappyWan / Wan 3.0 / Seedance 2.0/2.5 视频编辑（不支持本地路径或 base64）',
+          description: '可选：1–3 个参考视频（支持公网 HTTPS 链接或本地 MP4/MOV/WebM 文件路径，单段 ≤100 MB，插件自动流式上传），用于 HappyWan / Wan 3.0 / Seedance 2.0/2.5 视频编辑',
         },
         duration: {
           type: 'number',
@@ -701,15 +714,49 @@ export function apply(ctx) {
           body.ratio = String(args.ratio).trim()
         }
 
-        const created = await fetchJson(`${BASE_URL}/videos`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify(body),
-          signal: exec.signal,
-        })
+        const hasLocalRefVideo = refVideos.some((v) => !/^https?:\/\//i.test(v))
+        let created
+        if (hasLocalRefVideo) {
+          const form = new FormData()
+          form.append('model', body.model)
+          form.append('prompt', String(body.prompt || ''))
+          form.append('duration', String(body.duration))
+          form.append('resolution', body.resolution)
+          if (body.image_url) form.append('image_url', body.image_url)
+          if (body.ratio) form.append('ratio', body.ratio)
+          if (typeof args.audio === 'boolean') form.append('audio', String(args.audio))
+          for (const rv of refVideos) {
+            if (/^https?:\/\//i.test(rv)) {
+              form.append('reference_videos', rv)
+            } else {
+              const filePath = resolve(resolveWorkspaceDir(exec), rv)
+              const buf = await readFile(filePath)
+              if (buf.length > 100 * 1024 * 1024) {
+                throw new Error(`本地参考视频超过 100MB 上限：${filePath}`)
+              }
+              const mime = detectVideoMime(buf, filePath)
+              form.append('reference_videos', new Blob([buf], { type: mime }), basename(filePath))
+            }
+          }
+          created = await fetchJson(`${BASE_URL}/videos`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: form,
+            signal: exec.signal,
+          })
+        } else {
+          created = await fetchJson(`${BASE_URL}/videos`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify(body),
+            signal: exec.signal,
+          })
+        }
 
         const shouldWait = args.wait !== false
         if (!shouldWait || !created?.id) {
