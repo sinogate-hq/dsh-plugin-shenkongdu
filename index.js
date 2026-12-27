@@ -355,7 +355,7 @@ function formatUsageLine(usage) {
 
 async function persistVideoArtifacts(job, savePathRaw, wsDir, wantGrid, signal) {
   if (job?.status !== 'succeeded' || !job?.url) {
-    return { savedFile: null, previewPath: null, gridPath: null }
+    return { savedFile: null, previewPath: null, gridPath: null, saveError: null }
   }
   const defaultName = `shenkongdu_${job.id || Date.now()}.mp4`
   const target = await resolveSafeSavePath(savePathRaw, wsDir, defaultName, { strictWorkspace: STRICT_WORKSPACE })
@@ -363,14 +363,19 @@ async function persistVideoArtifacts(job, savePathRaw, wsDir, wantGrid, signal) 
     const savedFile = await downloadWithFallback([job.url, job.upstream_url], target, signal, 60_000)
     const previewPath = await tryExtractVideoPreview(savedFile.path, signal)
     const gridPath = wantGrid !== false ? await tryExtractVideoGrid(savedFile.path, signal) : null
-    return { savedFile, previewPath, gridPath }
-  } catch {
-    return { savedFile: null, previewPath: null, gridPath: null }
+    return { savedFile, previewPath, gridPath, saveError: null }
+  } catch (err) {
+    return {
+      savedFile: null,
+      previewPath: null,
+      gridPath: null,
+      saveError: err instanceof Error ? err.message : String(err),
+    }
   }
 }
 
 function formatVideoResult(job, artifacts = {}, anchorFramePath = null) {
-  const { savedFile = null, previewPath = null, gridPath = null } = artifacts || {}
+  const { savedFile = null, previewPath = null, gridPath = null, saveError = null } = artifacts || {}
   const status = job?.status || 'unknown'
   const lines = [
     `任务 ID：${job?.id || '-'}`,
@@ -394,8 +399,18 @@ function formatVideoResult(job, artifacts = {}, anchorFramePath = null) {
       if (previewPath) {
         lines.push(`本地预览帧：${previewPath}`)
       }
-      lines.push('提示：视频已由插件保存到本地工作区，请优先读取 4 帧宫格图验收动作连贯性与画风，并用文件展示能力（present files）呈现 MP4，无需再用终端下载。')
+      const inlineVisual = gridPath || previewPath
+      if (inlineVisual) {
+        lines.push(
+          `提示：视频已由插件保存到本地工作区，请优先读取 4 帧宫格图验收动作连贯性与画风；在最终回复正文中请用 Markdown 图片语法 \`![四帧验收预览](<${inlineVisual}>)\` 直接内嵌展示预览图（切勿漏掉开头的 !），并用文件展示能力（present files）交付 MP4 原片，无需再用终端下载。`,
+        )
+      } else {
+        lines.push('提示：视频已由插件保存到本地工作区，请直接用文件展示能力（present files）呈现 MP4，无需再用终端下载。')
+      }
     } else {
+      if (saveError) {
+        lines.push(`本地自动保存失败：${saveError}`)
+      }
       lines.push('提示：上游临时链接约 24 小时有效。请直接将该链接展示给用户，无需调用终端/shell 命令下载。')
     }
   }
@@ -664,6 +679,8 @@ export function apply(ctx) {
         }
         const label = hasRef ? `改图成功（参考图 ${resolvedRefs.length} 张）` : '生图成功'
         const savedPaths = []
+        const savedFilePaths = []
+        const saveErrors = []
         const wsDir = resolveWorkspaceDir(exec)
         const stamp = Date.now()
         for (let i = 0; i < items.length; i += 1) {
@@ -682,9 +699,10 @@ export function apply(ctx) {
               45_000,
               { matchImageExt: true },
             )
+            savedFilePaths.push(saved.path)
             savedPaths.push(saved.usedFallback ? `${saved.path}（经原厂直链容灾落盘）` : saved.path)
-          } catch {
-            // keep URL output if local save fails
+          } catch (err) {
+            saveErrors.push(err instanceof Error ? err.message : String(err))
           }
         }
         const urlLines = items.map((it, i) =>
@@ -695,7 +713,11 @@ export function apply(ctx) {
         const lines = [`${label}（模型：${model}）：`, ...urlLines]
         if (savedPaths.length) {
           lines.push('', '本地已自动保存：', ...savedPaths.map((p) => `- ${p}`))
-          lines.push('提示：图片已由插件保存到本地，可直接用文件展示能力（present files）呈现给用户，无需再执行终端下载命令。')
+          lines.push(
+            `提示：图片已由插件保存到本地，请在最终回复正文中用 Markdown 图片语法 \`![成片预览](<${savedFilePaths[0]}>)\` 直接内嵌展示成片（切勿漏掉开头的 ! 写成纯链接），并配合文件展示能力（present files）交付原图，无需再执行终端下载命令。`,
+          )
+        } else if (saveErrors.length) {
+          lines.push('', `本地自动保存失败：${saveErrors.join('；')}（可直接使用上方在线链接）`)
         }
         return withUpdateNotice(lines.join('\n'))
       },
@@ -814,6 +836,7 @@ export function apply(ctx) {
             try {
               const finalJob = await pollImageJobUntilDone(apiKey, s.job.id, waitSec, exec.signal)
               let savedPath = ''
+              let saveError = ''
               const firstItem = Array.isArray(finalJob?.data) && finalJob.data[0] ? finalJob.data[0] : null
               const primaryUrl = firstItem?.url || finalJob?.url
               const fallbackUrl = firstItem?.upstream_url || finalJob?.upstream_url
@@ -829,13 +852,13 @@ export function apply(ctx) {
                     matchImageExt: true,
                   })
                   savedPath = saved.path
-                } catch {
-                  // keep URL output
+                } catch (err) {
+                  saveError = err instanceof Error ? err.message : String(err)
                 }
               }
-              return { ...s, finalJob, savedPath }
+              return { ...s, finalJob, savedPath, saveError }
             } catch (err) {
-              return { ...s, finalJob: null, savedPath: '', error: err instanceof Error ? err.message : String(err) }
+              return { ...s, finalJob: null, savedPath: '', saveError: '', error: err instanceof Error ? err.message : String(err) }
             }
           }),
         )
@@ -858,8 +881,9 @@ export function apply(ctx) {
           const st = f.finalJob?.status || (f.error ? 'failed' : 'unknown')
           const url = f.finalJob?.url || f.finalJob?.data?.[0]?.url || ''
           if (st === 'succeeded') {
+            const errSuffix = !f.savedPath && f.saveError ? `（本地落盘失败：${f.saveError}）` : ''
             lines.push(
-              `${f.idx + 1}. [成功] ${f.savedPath || url}${f.savedPath && url ? `\n   在线链接：${url}` : ''}`,
+              `${f.idx + 1}. [成功] ${f.savedPath || url}${errSuffix}${f.savedPath && url ? `\n   在线链接：${url}` : ''}`,
             )
           } else {
             const errMsg = f.error || f.finalJob?.error?.message || f.finalJob?.error?.code || st
@@ -868,7 +892,14 @@ export function apply(ctx) {
         }
         if (gridPath) {
           lines.push('', `网格接触表预览图：${gridPath}`)
-          lines.push('提示：可先读取网格预览图对比挑出最佳候选，再使用文件展示能力呈现原图。')
+          lines.push(
+            `提示：可先读取网格预览图对比挑出最佳候选，并在最终回复正文中用 Markdown 图片语法 \`![网格预览](<${gridPath}>)\` 直接内嵌展示（切勿漏掉开头的 !），再配合文件展示能力交付原图。`,
+          )
+        } else if (savedImages.length) {
+          lines.push(
+            '',
+            `提示：图片已自动保存到本地，请在最终回复正文中用 Markdown 图片语法 \`![成片预览](<${savedImages[0]}>)\` 直接内嵌展示（切勿漏掉开头的 !），再配合文件展示能力交付原图。`,
+          )
         }
         return withUpdateNotice(lines.join('\n'))
       },
