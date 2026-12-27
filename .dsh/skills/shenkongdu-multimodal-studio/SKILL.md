@@ -7,6 +7,8 @@ description: 使用深空渡（shenkongdu.com）DSH 插件进行多模型专家�
 
 本 Skill 随 `@sinogate/dsh-plugin-shenkongdu` 原生内置，帮助 Agent 正确组合深空渡的 8 个工具，少踩坑、省费用、出片更稳。
 
+- **未配置 API Key 时**：`shenkongdu_list_models` 免 Key 可直接查询目录与实时报价；若任意工具返回 3 步开通指引，请将可点击链接（`https://shenkongdu.com/app/keys?utm_source=dsh`）与新用户免费 ¥1 体验券提示原样展示给用户，切勿省略网址。
+
 ## 1. 跨模型会诊与视觉外挂（`shenkongdu_ask_model`）
 
 - 当主对话正在使用高性价比的 `deepseek-v4.1-flash-1214`（保持上下文缓存命中）或纯文本模型 `deepseek-v4-pro`，遇到**复杂架构复核**或**需要查看本地图片/报错截图/设计稿**时，**无需切换会话模型**，直接调用 `shenkongdu_ask_model`。

@@ -2,6 +2,8 @@
 
 **深空渡（[shenkongdu.com](https://shenkongdu.com)）** 的 [DeepSeek Harness (`dsh`)](https://github.com/deepseek-ai/deepseek-harness) 官方插件。
 
+> **快速开始**：前往 [获取深空渡 API Key（新用户免费赠 ¥1 体验券）](https://shenkongdu.com/app/keys?utm_source=dsh) → 在 DSH **设置 → 模型 → 深空渡 Shenkongdu** 粘贴保存即可启用全部旗舰模型与 8 个工具。
+
 装完即在 DSH 里拥有**独立模型提供商卡片** + **8 个多模态/多模型生产工具** + **原生内置 Agent Skill（`shenkongdu-multimodal-studio`）**：
 
 - **一套 Key 调齐国产旗舰**：预置 `DeepSeek-V4.1-Flash-1214`、`DeepSeek-V4-Pro`、`Qwen4-Max`、`Qwen3.8-Max`、`Qwen3.6-Flash`、`GLM-5.4`、`Kimi-K3.1-Pro`、`MiniMax-M4`、`MiniMax-M3.1-Flash`，完整支持多模态视觉输入。
