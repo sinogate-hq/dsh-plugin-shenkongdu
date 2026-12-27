@@ -1,7 +1,7 @@
 {
   "name": "@sinogate/dsh-plugin-shenkongdu",
-  "version": "0.2.14",
-  "description": "深空渡（Shenkongdu）DeepSeek Harness 插件：一键接入 DeepSeek V4.1、Qwen4-Max、GLM-5.4、Kimi-K3.1-Pro 等国产旗舰模型，内置 Seedream 生图/改图、Seedance 2.0/2.5 生视频、实时余额查询与多模型并发对比工具。",
+  "version": "0.3.0",
+  "description": "深空渡（Shenkongdu）DeepSeek Harness 插件：一键接入 DeepSeek V4.1、Qwen4-Max、GLM-5.4、Kimi-K3.1-Pro 等国产旗舰模型，内置跨模型视觉会诊、多参考图与异步批量生图、视频尾帧续拍与并发渲染、四帧验收宫格及原生 Agent Skill。",
   "license": "MIT",
   "type": "module",
   "main": "index.js",
@@ -10,24 +10,37 @@
   },
   "files": [
     "index.js",
+    "lib",
+    ".dsh",
     "cordis.patch.yml",
     "README.md"
   ],
+  "scripts": {
+    "check": "node --check index.js && node --check lib/media.js && npm test",
+    "test": "node --test test/plugin.test.js"
+  },
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
     "cordis",
+    "agent-skill",
     "shenkongdu",
     "deepseek",
     "qwen",
     "glm",
     "kimi",
+    "seedream",
+    "seedance",
+    "happywan",
     "llm-gateway"
   ],
   "homepage": "https://shenkongdu.com/docs/use-cases/deepseek-harness",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sinogate-hq/dsh-plugin-shenkongdu.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sinogate-hq/dsh-plugin-shenkongdu/issues"
   },
   "author": "Hangzhou Shenkongdu Technology Co., Ltd. <contact@shenkongdu.com>",
   "publishConfig": {
