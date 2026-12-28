@@ -1,45 +1,171 @@
-# @sinogate/dsh-plugin-shenkongdu
+<div align="center">
 
-**深空渡（[shenkongdu.com](https://shenkongdu.com)）** 的 [DeepSeek Harness (`dsh`)](https://github.com/deepseek-ai/deepseek-harness) 官方插件。
+<a href="https://shenkongdu.com/apps">
+  <img src="docs/assets/hero-banner.jpg" alt="DeepSeek Harness × 深空渡" width="760" />
+</a>
 
-> **快速开始**：前往 [获取深空渡 API Key（新用户免费赠 ¥1 体验券）](https://shenkongdu.com/app/keys?utm_source=dsh) → 在 DSH **设置 → 模型 → 深空渡 Shenkongdu** 粘贴保存即可启用全部旗舰模型与 8 个工具。
+<br />
+<br />
 
-## 核心能力（v0.3）
+# 深空渡 · DeepSeek Harness 官方插件
 
-- **一套 Key 调齐国产旗舰**：预置 `DeepSeek-V4.1-Flash-1214`、`DeepSeek-V4-Pro`、`Qwen4-Max`、`Qwen3.8-Max`、`Qwen3.6-Flash`、`GLM-5.4`、`Kimi-K3.1-Pro`、`MiniMax-M4`、`MiniMax-M3.1-Flash`，完整支持多模态视觉输入。
-- **优于官价 + 多上游防限流**：长期享官方牌价折扣，透传上游闲时与上下文缓存优惠，支持微信 / 支付宝 ¥1 起充与企业对公发票。
-- **内置 8 个 Agent 工具 + 原生 Agent Skill**：
-  - `shenkongdu_list_models`：免 Key 实时查询在线对话、生图与生视频模型目录、人民币公开定价与最新动态
-  - `shenkongdu_ask_model`：**跨模型专家会诊 & 视觉外挂** — 不切主会话直接请 `qwen4-max` / `glm-5.4` / `kimi-k3.1-pro` 审题或看本地图片（`image_paths`）
-  - `shenkongdu_generate_image`：Seedream 5.5 / Qwen-Image 3.0 / Wan 2.7 文生图与**多参考图融合编辑（`image_urls`，支持本地路径直传）**，内置 `Idempotency-Key` 与容灾自动落盘
-  - `shenkongdu_batch_generate_images`：异步队列**一次并发出 2–8 张图**，自动落盘并拼接网格接触表（`*_grid.jpg`）方便一眼挑图
-  - `shenkongdu_generate_video`：HappyWan / Seedance 2.0–2.6 / Wan 3.0 文生视频、图生视频、本地 MP4 参考视频编辑与**尾帧续拍（`from_last_frame_of`）**，自动落盘并生成 **2×2 四帧验收宫格图**
-  - `shenkongdu_check_video_status`：支持**单 ID 或逗号分隔多 ID 并发查询**，成片就绪自动落盘并生成四帧宫格图
-  - `shenkongdu_get_balance`：实时查询可用余额、体验券余额与当前 Key 累计消费/上限
-  - `shenkongdu_compare_models`：同一提示词（支持附加 `system` 与本地 `file_path`）并发对比 2–4 个国产旗舰模型，输出耗时与 Token 用量
-  - **原生内置 Agent Skill（`shenkongdu-multimodal-studio`）**：自动为 Agent 装配模型选型建议、多镜头尾帧衔接与四帧宫格验收规范。
+**把 DeepSeek Harness 变成你的多模态创作台**  
+一句人话直出 **Seedream 5.5 高清图** 与 **Seedance 2.5 / Wan 3.0 短视频**，支持尾帧续拍、95% 缓存不切模型看图，一把 Key 畅切全系国产旗舰大模型。
 
-## 配置 API Key
+<p>
+  <a href="https://www.npmjs.com/package/@sinogate/dsh-plugin-shenkongdu">
+    <img src="https://img.shields.io/npm/v/@sinogate/dsh-plugin-shenkongdu?style=flat-square&color=0f6a5c&label=npm" alt="npm version" />
+  </a>
+  <a href="https://github.com/sinogate-hq/dsh-plugin-shenkongdu/blob/main/LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-c59b43?style=flat-square" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/DSH-%3E%3D%200.2.0-16221d?style=flat-square" alt="DSH >= 0.2.0" />
+  <img src="https://img.shields.io/badge/Node-%3E%3D%2020-2b6e58?style=flat-square" alt="Node >= 20" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Web-3b4d44?style=flat-square" alt="Platforms" />
+</p>
 
-1. 前往 [深空渡控制台](https://shenkongdu.com/app/keys?utm_source=dsh) 创建 API Key（新注册赠 ¥1 体验券）。
-2. 在 DSH 的 **设置 → 模型 → 深空渡 Shenkongdu** 卡片中粘贴密钥并保存（或设置环境变量 `SHENKONGDU_API_KEY`）。
-3. 直接在模型选择器切换任意国产旗舰模型，或直接对 Agent 下达下方指令试试：
-   - **跨模型看图**：「不切模型，用 `shenkongdu_ask_model` 让 `qwen4-max` 看看工作区里的设计稿，给出优化建议」
-   - **异步批量出图**：「用 `shenkongdu_batch_generate_images` 并发画 4 张不同季节的窗台橘猫，拼成网格图让我挑」
-   - **视频尾帧续拍**：「以刚才生成的本地 MP4 尾帧续拍下一段 4 秒镜头，输出四帧宫格图验收」
+<p>
+  <a href="#-30-秒快速上手"><strong>30 秒安装</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#-实测效果一览">实测效果</a>
+  &nbsp;·&nbsp;
+  <a href="#-不用记工具名直接说人话">大白话玩法</a>
+  &nbsp;·&nbsp;
+  <a href="#-8-大内置工具与-agent-skill">内置工具</a>
+  &nbsp;·&nbsp;
+  <a href="https://shenkongdu.com/blog/dsh-multimodal-studio-v03">工程实战拆解</a>
+  &nbsp;·&nbsp;
+  <a href="https://shenkongdu.com/app/keys?utm_source=dsh"><strong>免费领 ¥1 体验券 ↗</strong></a>
+</p>
 
-## 安装方式
+</div>
 
-- **DSH 桌面端（推荐）**：打开左侧 **插件** → 点击右上角 **+ 添加插件** → 输入 `@sinogate/dsh-plugin-shenkongdu` 直接安装。
-- **DSH 命令行（可选）**：
+---
 
-```bash
-dsh plugin add @sinogate/dsh-plugin-shenkongdu
-```
+## ✨ 装完之后，DSH 会发生什么变化？
 
-## 文档与支持
+| 维度 | 原生 DeepSeek Harness | 装上 `@sinogate/dsh-plugin-shenkongdu` 后 |
+| :--- | :--- | :--- |
+| **图像创作** | 偏文本与代码，生图需切出客户端 | 聊天框直出 **Seedream 5.5 / Qwen-Image 3.0**，支持多参考图融合与**异步批量抽卡拼网格接触表** |
+| **视频生产** | 不支持 | 直连 **Seedance 2.0–2.6 / HappyWan / Wan 3.0**，支持图生视频、**尾帧自动续拍**与 **2×2 四帧验收宫格** |
+| **视觉看图** | 切到视觉模型会打断主会话缓存 | 视觉外挂（`ask_model`）不切主模型直接看本地图，**主会话保持 95% 上下文缓存命中** |
+| **模型与计费** | 单一厂商，多平台开户繁琐 | 一把 Key 预置 **DeepSeek V4.1 / Qwen4-Max / GLM-5.4 / Kimi-K3.1 / MiniMax**，长期官价折扣，微信/支付宝 ¥1 起充 |
 
-- 接入文档：[https://shenkongdu.com/docs/use-cases/deepseek-harness](https://shenkongdu.com/docs/use-cases/deepseek-harness)
-- 产品动态：[https://shenkongdu.com/docs/changelog](https://shenkongdu.com/docs/changelog)
-- 模型广场：[https://shenkongdu.com/models](https://shenkongdu.com/models)
-- License: MIT
+---
+
+## 🎨 实测效果一览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/showcase-image.jpg" alt="Seedream 5.5 秋窗橘猫成片" width="100%" />
+      <br />
+      <strong>对话生图 &amp; 保持构图改配色</strong>
+      <br />
+      <sub>Seedream 5.5 · 2K 原图自动落盘工作区，支持多参考图融合与批量抽卡</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/showcase-tea-room.jpg" alt="国风茶室图生视频首帧" width="100%" />
+      <br />
+      <strong>图生视频 · 自动轮询下载 MP4</strong>
+      <br />
+      <sub>Seedance 2.5 / Wan 3.0 · 零 Windows 沙箱弹窗干扰，成片自动保存本地</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/assets/showcase-continuation.png" alt="尾帧自动续拍与四帧验收宫格" width="92%" />
+      <br />
+      <strong>视频尾帧自动续拍 + 2×2 四帧验收宫格</strong>
+      <br />
+      <sub>内置 <code>ffmpeg</code> 自动抽取尾帧接力下一镜头，生成四帧宫格图供主会话视觉验收</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## ⚡ 30 秒快速上手
+
+### 方式一：DSH 桌面端一键安装（推荐，零命令行）
+
+1. **安装插件**：打开 DeepSeek Harness → 左侧 **插件** → 右上角 **+ 添加插件** → 粘贴下方包名直接安装（已同步国内 npmmirror 镜像源）：
+   ```text
+   @sinogate/dsh-plugin-shenkongdu
+   ```
+2. **获取密钥**：前往 [深空渡控制台](https://shenkongdu.com/app/keys?utm_source=dsh) 创建 API Key（新用户注册即赠 ¥1 体验券）。
+3. **粘贴启用**：打开 DSH **设置 → 模型 → 深空渡 Shenkongdu**，填入 API Key 并保存，立即解锁全系国产旗舰模型与 8 大多模态工具。
+
+<details>
+<summary><strong>⚡ 备选安装方式：懒人一键脚本 / CLI 命令行 / 官方插件索引源</strong></summary>
+
+<br />
+
+- **懒人一键配置脚本**（自动校验 API Key 并写入 `~/.dsh/` 配置）：
+  - Windows：[下载 setup-shenkongdu.bat](https://shenkongdu.com/downloads/dsh/setup-shenkongdu.bat)
+  - macOS：[下载 setup-shenkongdu.command](https://shenkongdu.com/downloads/dsh/setup-shenkongdu.command)
+- **DSH 命令行安装**：
+  ```bash
+  dsh plugin add @sinogate/dsh-plugin-shenkongdu
+  ```
+- **添加深空渡官方插件索引源**：
+  在 DSH **插件 → 发现 → 添加索引源** 中填入 `https://shenkongdu.com/dsh/index.json` 即可浏览与更新。
+
+</details>
+
+---
+
+## 💬 不用记工具名，直接说人话
+
+插件内置原生 Agent Skill（`shenkongdu-multimodal-studio`），Agent 会自动挑选合适的模型与参数，直接在对话框里这样说就行：
+
+| 想做什么 | 直接在对话框里这样说 |
+| :--- | :--- |
+| **生图 / 批量抽卡** | `“用深空渡并发画 4 张不同季节的窗台橘猫，拼成一张网格图让我挑”` |
+| **保持构图改配色** | `“把刚生成的这张橘猫图换成雾蓝青绿的清冷配色，构图和姿态保持不变”` |
+| **图生视频 & 续拍** | `“用这张图生成 5 秒 16:9 短视频，再提取尾帧自动续拍第二镜，拼四帧宫格给我验收”` |
+| **不切模型看图** | `“主会话别切模型，帮我看下工作区里刚导出的海报构图和文字排布有没有问题”` |
+| **多模型同题横评** | `“同时对比 DeepSeek-V4.1、Qwen4-Max 和 GLM-5.4 写一段 Rust 并发爬虫并统计耗时”` |
+
+---
+
+## 🧰 8 大内置工具与 Agent Skill
+
+| 工具名称 | 核心用途 | 关键特性 |
+| :--- | :--- | :--- |
+| `shenkongdu_generate_image` | 文生图 / 多参考图融合编辑 | 支持 Seedream 5.5 / Qwen-Image 3.0 / Wan 2.7，本地路径直传，内置 `Idempotency-Key` 防重复扣费 |
+| `shenkongdu_batch_generate_images` | 异步批量抽卡出图 | 一次并发生成 2–8 张图，自动落盘并拼接网格接触表（`*_grid.jpg`） |
+| `shenkongdu_generate_video` | 文生视频 / 图生视频 / 尾帧续拍 | 支持 Seedance 2.0–2.6 / HappyWan / Wan 3.0、100MB 本地参考视频直传、`from_last_frame_of` 续拍与 2×2 四帧宫格 |
+| `shenkongdu_check_video_status` | 并发查询视频任务状态 | 支持单 ID 或逗号分隔多 ID 并发查询，成片就绪自动落盘并生成验收宫格 |
+| `shenkongdu_ask_model` | 跨模型专家会诊 & 视觉外挂 | 不切主会话调用 `qwen4-max` / `glm-5.4` / `kimi-k3.1-pro` 审题或看本地图（`image_paths`），保住 95% 缓存命中 |
+| `shenkongdu_compare_models` | 多模型并发横评 | 同题并发对比 2–4 个旗舰模型（支持附加 `system` 与本地 `file_path`），输出耗时与 Token 统计 |
+| `shenkongdu_list_models` | 实时模型与价格目录 | 免 Key 查询当前在线对话、生图、生视频模型与公开人民币单价 |
+| `shenkongdu_get_balance` | 实时余额与用量查询 | 查看可用余额、体验券余额与当前 Key 累计消费 / 限额 |
+| `shenkongdu-multimodal-studio` | **原生内置 Agent Skill** | 自动装配模型选型建议、多镜头尾帧衔接与四帧宫格验收规范 |
+
+---
+
+## 🧠 预置国产旗舰模型
+
+安装后在 DSH「设置 → 模型 → 深空渡 Shenkongdu」自动出现，一把 Key 随时切换：
+
+- **对话与深度推理**：`DeepSeek-V4.1-Flash-1214` · `DeepSeek-V4-Pro` · `Qwen4-Max` · `Qwen3.8-Max` · `Qwen3.6-Flash` · `GLM-5.4` · `Kimi-K3.1-Pro` · `MiniMax-M4` · `MiniMax-M3.1-Flash`（均支持多模态视觉输入）
+- **图像生成与编辑**：`Seedream 5.5` · `Seedream 5.0 Flash` · `Qwen-Image 3.0` · `Wan 2.7`
+- **视频生成与续拍**：`Seedance 2.6 / 2.5 / 2.0` · `HappyWan` · `Wan 3.0`
+
+---
+
+## 📚 延伸阅读与支持
+
+- 📖 **完整接入文档**：[shenkongdu.com/docs/use-cases/deepseek-harness](https://shenkongdu.com/docs/use-cases/deepseek-harness)
+- 🚀 **应用广场（DSH 交互预览）**：[shenkongdu.com/apps](https://shenkongdu.com/apps)
+- 🛠️ **工程实战专栏**：
+  - [把 DeepSeek Harness 变成多模态生产工作站：视觉外挂、多图融合与尾帧续拍实战（v0.3.3）](https://shenkongdu.com/blog/dsh-multimodal-studio-v03)
+  - [开源之上，再造可能：魔数校验、多视频协议适配与 Agent 自感知更新（v0.2.14）](https://shenkongdu.com/blog/dsh-multimodal-engineering-v02)
+  - [给 DSH 加上 Seedance 生视频：踩平异步轮询与 Windows 沙箱（v0.2.4）](https://shenkongdu.com/blog/dsh-seedance-video-sandbox-v02)
+- 💰 **模型广场与透明定价**：[shenkongdu.com/models](https://shenkongdu.com/models)
+- 📢 **产品动态**：[shenkongdu.com/docs/changelog](https://shenkongdu.com/docs/changelog)
+
+## 📄 开源协议
+
+基于 [MIT License](./LICENSE) 开源，欢迎提 Issue 与 PR。
