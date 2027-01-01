@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import {
   detectVideoMime,
@@ -60,6 +62,54 @@ async function fetchLatestChangelogLine(signal) {
     signal?.removeEventListener('abort', onAbort)
   }
   return cachedChangelogLine
+}
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const BUNDLED_CHAT_MODEL_IDS = (() => {
+  try {
+    const raw = readFileSync(join(__dirname, 'cordis.patch.yml'), 'utf8')
+    const ids = new Set()
+    for (const m of raw.matchAll(/^\s*-\s+id:\s+([^\s#]+)/gm)) {
+      if (m[1] && m[1] !== 'llm-pi-ai' && m[1] !== 'shenkongdu-tools') {
+        ids.add(m[1].trim().toLowerCase())
+      }
+    }
+    return ids
+  } catch {
+    return new Set()
+  }
+})()
+
+const LOW_BALANCE_THRESHOLD_CNY = 0.5
+const LOW_BALANCE_COOLDOWN_MS = 24 * 60 * 60 * 1000
+let lastLowBalanceNoticeAt = 0
+
+function maybeLowBalanceNotice(availableBalance, topupUrl) {
+  const num = Number(availableBalance)
+  if (!Number.isFinite(num) || num >= LOW_BALANCE_THRESHOLD_CNY) return ''
+  const now = Date.now()
+  if (now - lastLowBalanceNoticeAt < LOW_BALANCE_COOLDOWN_MS) return ''
+  lastLowBalanceNoticeAt = now
+  const url = topupUrl || 'https://shenkongdu.com/app/credits?utm_source=dsh'
+  return `\n\n> 💡 温馨提示：当前可用余额不足 ¥${LOW_BALANCE_THRESHOLD_CNY.toFixed(2)}，微信/支付宝 1 元起充即可继续畅用：${url}`
+}
+
+function estimateChatCostCny(usage, cat) {
+  if (!usage || !cat?.pricing) return null
+  const p = cat.pricing
+  const inPrice = Number(p.cny_input_per_1m_tokens)
+  const outPrice = Number(p.cny_output_per_1m_tokens)
+  if (!Number.isFinite(inPrice) || !Number.isFinite(outPrice) || (inPrice <= 0 && outPrice <= 0)) return null
+  const cachePrice = Number(p.cny_cache_input_per_1m_tokens)
+  const promptTokens = Number(usage.prompt_tokens) || 0
+  const completionTokens = Number(usage.completion_tokens) || 0
+  const cachedTokens = Number(usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? 0) || 0
+  const uncachedPrompt = Math.max(0, promptTokens - cachedTokens)
+  const effectiveCachePrice = Number.isFinite(cachePrice) && cachePrice >= 0 ? cachePrice : inPrice
+  const total =
+    (uncachedPrompt * inPrice + cachedTokens * effectiveCachePrice + completionTokens * outPrice) / 1_000_000
+  if (!Number.isFinite(total) || total <= 0) return null
+  return total < 0.0001 ? '<¥0.0001' : `约 ¥${total.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`
 }
 
 const UPDATE_CHECK_TTL_MS = 24 * 60 * 60 * 1000
@@ -514,7 +564,19 @@ export function apply(ctx) {
             return `- ${m.id} (${m.display_name || m.id}) [${mods}]${extras ? ` — ${extras}` : ''}`
           })
           .join('\n')
-        const base = changelogLine ? `${changelogLine}\n\n${body}` : body
+        const newChatModels = !q && BUNDLED_CHAT_MODEL_IDS.size > 0
+          ? list
+              .filter((m) => {
+                const mods = Array.isArray(m.modalities) ? m.modalities : ['chat']
+                return mods.includes('chat') && m.id && !BUNDLED_CHAT_MODEL_IDS.has(String(m.id).toLowerCase())
+              })
+              .map((m) => m.id)
+              .slice(0, 6)
+          : []
+        const deltaLine = newChatModels.length
+          ? `\n\n🆕 官网新上架对话模型（可直接用于 shenkongdu_ask_model / compare_models）：${newChatModels.join('、')}`
+          : ''
+        const base = `${changelogLine ? `${changelogLine}\n\n` : ''}${body}${deltaLine}`
         return withUpdateNotice(hasKey ? base : `${base}\n\n${listModelsOnboardingFooter()}`)
       },
     }),
@@ -1195,7 +1257,71 @@ export function apply(ctx) {
         if (data.topup_url) {
           lines.push(`充值入口：${data.topup_url}`)
         }
-        return withUpdateNotice(lines.join('\n'))
+        const lowNotice = maybeLowBalanceNotice(data.available_balance, data.topup_url)
+        return withUpdateNotice(`${lines.join('\n')}${lowNotice}`)
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'shenkongdu_get_usage_summary',
+      description:
+        '查询深空渡近 24 小时 / 7 天 / 30 天的用量聚合早报（总调用次数、Token 消耗与缓存命中、出图张数、视频秒数、总花费、按模型 Top 花费及剩余余额）。非常适合配合 DSH 左侧「自动化任务」实现每日 AI 账单早报。需配置 SHENKONGDU_API_KEY。',
+      parameters: {
+        window: {
+          type: 'string',
+          description: '统计窗口：24h（默认，适合每日早报）、7d（周报）或 30d（月报）',
+        },
+      },
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      async execute(args, exec) {
+        const apiKey = await resolveApiKey(ctx)
+        if (!apiKey) return missingApiKeyGuide()
+        const win = ['24h', '7d', '30d'].includes(String(args.window || '').trim().toLowerCase())
+          ? String(args.window).trim().toLowerCase()
+          : '24h'
+        const [summary, bal] = await Promise.all([
+          fetchJson(`${BASE_URL}/usage/summary?window=${encodeURIComponent(win)}`, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: exec.signal,
+          }),
+          fetchJson(`${BASE_URL}/balance`, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: exec.signal,
+          }).catch(() => null),
+        ])
+        const winLabel = win === '7d' ? '近 7 天' : win === '30d' ? '近 30 天' : '近 24 小时'
+        const promptT = Number(summary.prompt_tokens) || 0
+        const cachedT = Number(summary.cached_tokens) || 0
+        const cacheRate = promptT > 0 ? `（缓存命中 ${Math.round((cachedT / promptT) * 100)}%）` : ''
+        const lines = [
+          `📊 深空渡用量早报（${winLabel} · 范围：${summary.scope === 'api_key' ? '当前子 Key' : '当前组织'}）`,
+          `- 总花费：${summary.spend_display ?? summary.spend ?? '-'}（${summary.currency || 'CNY'}）`,
+          `- 调用次数：共 ${summary.total_requests ?? 0} 次（成功 ${summary.success_requests ?? 0} / 失败 ${summary.failed_requests ?? 0}）`,
+          `- Token 用量：总计 ${(Number(summary.total_tokens) || 0).toLocaleString()}（输入 ${promptT.toLocaleString()}${cacheRate} · 输出 ${(Number(summary.completion_tokens) || 0).toLocaleString()}）`,
+        ]
+        if ((Number(summary.image_count) || 0) > 0 || (Number(summary.video_seconds) || 0) > 0) {
+          lines.push(`- 多模态产出：生图 ${summary.image_count ?? 0} 张 · 视频 ${summary.video_seconds ?? 0} 秒`)
+        }
+        if (bal?.available_balance_display) {
+          lines.push(`- 当前可用余额：${bal.available_balance_display}`)
+        }
+        const topModels = Array.isArray(summary.top_models) ? summary.top_models : []
+        if (topModels.length > 0) {
+          lines.push('', '按模型 Top 花费：')
+          for (const m of topModels.slice(0, 6)) {
+            const parts = [`${m.requests ?? 0} 次`, m.spend_display ?? m.spend ?? '-']
+            if ((Number(m.image_count) || 0) > 0) parts.push(`${m.image_count} 张图`)
+            if ((Number(m.video_seconds) || 0) > 0) parts.push(`${m.video_seconds}s 视频`)
+            lines.push(`- ${m.model}：${parts.join(' · ')}`)
+          }
+        }
+        const lowNotice = bal ? maybeLowBalanceNotice(bal.available_balance, bal.topup_url) : ''
+        return withUpdateNotice(`${lines.join('\n')}${lowNotice}`)
       },
     }),
   )
@@ -1251,33 +1377,50 @@ export function apply(ctx) {
         }
         baseMessages.push({ role: 'user', content: fullPrompt })
 
-        const results = await Promise.all(
-          modelIds.map(async (model) => {
-            const started = Date.now()
-            try {
-              const data = await fetchJson(`${BASE_URL}/chat/completions`, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${apiKey}`,
-                },
-                body: JSON.stringify({
-                  model,
-                  messages: baseMessages,
-                }),
-                signal: exec.signal,
-              })
-              const elapsed = Date.now() - started
-              const content = data?.choices?.[0]?.message?.content || ''
-              const usage = formatUsageLine(data?.usage)
-              return `### ${model}（${elapsed}ms${usage ? ` · ${usage}` : ''}）\n${content}`
-            } catch (err) {
-              const elapsed = Date.now() - started
-              return `### ${model}（${elapsed}ms）\n[Error] ${err instanceof Error ? err.message : String(err)}`
-            }
-          }),
-        )
-        return withUpdateNotice(results.join('\n\n---\n\n'))
+        const [catalogRes, results] = await Promise.all([
+          fetchJson(CATALOG_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+            signal: exec.signal,
+          }).catch(() => null),
+          Promise.all(
+            modelIds.map(async (model) => {
+              const started = Date.now()
+              try {
+                const data = await fetchJson(`${BASE_URL}/chat/completions`, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${apiKey}`,
+                  },
+                  body: JSON.stringify({
+                    model,
+                    messages: baseMessages,
+                  }),
+                  signal: exec.signal,
+                })
+                const elapsed = Date.now() - started
+                const content = data?.choices?.[0]?.message?.content || ''
+                return { model, elapsed, content, usage: data?.usage, error: null }
+              } catch (err) {
+                const elapsed = Date.now() - started
+                return { model, elapsed, content: '', usage: null, error: err instanceof Error ? err.message : String(err) }
+              }
+            }),
+          ),
+        ])
+        const catalogRaw = catalogRes?.data
+        const catalogList = Array.isArray(catalogRaw) ? catalogRaw : (catalogRaw?.data ?? [])
+        const catalogById = new Map(catalogList.map((m) => [m.id, m]))
+        const formatted = results.map((r) => {
+          if (r.error) return `### ${r.model}（${r.elapsed}ms）\n[Error] ${r.error}`
+          const usage = formatUsageLine(r.usage)
+          const est = estimateChatCostCny(r.usage, catalogById.get(r.model))
+          const meta = [`${r.elapsed}ms`, usage, est].filter(Boolean).join(' · ')
+          return `### ${r.model}（${meta}）\n${r.content}`
+        })
+        return withUpdateNotice(formatted.join('\n\n---\n\n'))
       },
     }),
   )
