@@ -27,6 +27,7 @@ description: 使用深空渡（shenkongdu.com）DSH 插件进行多模型专家�
 - **参考视频大幅改画风（如写实转水彩/二次元/油画）**：优先选用 **`happywan`** 或 **`happywan-prime`**；`seedance-2-0-mini` 在参考视频模式下更偏保持原片质感，不适合强风格重绘。
 - **若希望用 Seedance 系列做强风格化**：先用 `shenkongdu_generate_image`（Seedream）把首帧改成目标画风，再用改好的图作为 `image_url` 走图生视频（i2v）。
 - **成本控制**：试拍阶段默认使用 **480P 或 720P**；仅当用户明确要求高精成片时再切 **1080P / 4K**（4K 单次费用显著更高，生成前先调用 `shenkongdu_list_models` 核对单价并告知用户）。
+- **可灵（Kling）系列**：`kling-4.0` 支持 720P/1080P/4K 与可选 `hdr: true`（1080P/4K 生效，额外按秒加收）；`kling-4.5-preview` 支持先用 480P 拍样片，满意后传 `draft_task_id` 直接升 1080P 正片。
 
 ### 多镜头连续短片流水线
 1. 第一镜头正常调用 `shenkongdu_generate_video` 生成本地 MP4。

@@ -910,7 +910,7 @@ export function apply(ctx) {
     defineTool({
       name: 'shenkongdu_generate_video',
       description:
-        '调用深空渡视频生成与视频编辑 API（Seedance 2.0/2.5/2.6、Wan 3.0、HappyWan/HappyWan-Prime）。支持文生视频、图生视频、多镜头尾帧续拍（from_last_frame_of）与参考视频编辑（风格大改建议优先 happywan，写实动作微调优先 seedance），默认自动落盘并产出 4 帧宫格验收图。需配置 SHENKONGDU_API_KEY。',
+        '调用深空渡视频生成与视频编辑 API（Seedance 2.0/2.5/2.6、Kling 4.0/4.0 Flash/4.5 Preview、Wan 3.0、HappyWan/HappyWan-Prime）。支持文生视频、图生视频、多镜头尾帧续拍（from_last_frame_of）、参考视频编辑（风格大改建议优先 happywan，写实动作微调优先 seedance/kling）、Kling 4.0 HDR 输出与 4.5 Preview 样片转 1080P 正片，默认自动落盘并产出 4 帧宫格验收图。需配置 SHENKONGDU_API_KEY。',
       parameters: {
         prompt: {
           type: 'string',
@@ -920,7 +920,7 @@ export function apply(ctx) {
         model: {
           type: 'string',
           description:
-            '视频模型 ID，默认 dreamina-seedance-2-0-fast-260128（参考视频大改画风推荐 happywan/happywan-prime；写实高画质可用 doubao-seedance-2-5、dreamina-seedance-2-6-261215、wan3.0-video 等）',
+            '视频模型 ID，默认 dreamina-seedance-2-0-fast-260128（参考视频大改画风推荐 happywan/happywan-prime；写实高画质可用 kling-4.0、kling-4.5-preview、doubao-seedance-2-5、dreamina-seedance-2-6-261215、wan3.0-video 等）',
         },
         image_url: {
           type: 'string',
@@ -933,11 +933,11 @@ export function apply(ctx) {
         reference_videos: {
           type: 'array',
           items: { type: 'string' },
-          description: '可选：1–3 个参考视频（支持公网 HTTPS 链接或本地 MP4/MOV/WebM 文件路径，单段 ≤100 MB，插件自动流式上传），用于 HappyWan / Wan 3.0 / Seedance 2.0/2.5 视频编辑',
+          description: '可选：1–3 个参考视频（支持公网 HTTPS 链接或本地 MP4/MOV/WebM 文件路径，单段 ≤100 MB，插件自动流式上传），用于 HappyWan / Kling / Wan 3.0 / Seedance 2.0/2.5 视频编辑',
         },
         duration: {
           type: 'number',
-          description: '视频时长（秒），默认 5（不同模型上限不同，HappyWan 最高 45 秒、Wan 3.0 最高 30 秒）',
+          description: '视频时长（秒），默认 5（不同模型上限不同，HappyWan / Kling 4.5 Preview 最高 45 秒、Kling 4.0 / Wan 3.0 最高 30 秒）',
         },
         resolution: {
           type: 'string',
@@ -949,7 +949,15 @@ export function apply(ctx) {
         },
         audio: {
           type: 'boolean',
-          description: '可选：是否生成同步声音（HappyWan / Wan 3.0 / Seedance 支持）',
+          description: '可选：是否生成同步声音（Kling / HappyWan / Wan 3.0 / Seedance 支持）',
+        },
+        hdr: {
+          type: 'boolean',
+          description: '可选：是否开启 HDR 输出（仅 kling-4.0 在 1080P / 4K 下支持，额外按秒加收）',
+        },
+        draft_task_id: {
+          type: 'string',
+          description: '可选：样片转正片任务 ID（vid_...）；适用于 kling-4.5-preview（480P 样片转 1080P 正片）或 seedance-2-5',
         },
         wait: {
           type: 'boolean',
@@ -973,11 +981,16 @@ export function apply(ctx) {
         if (!apiKey) return missingApiKeyGuide()
         const wsDir = resolveWorkspaceDir(exec)
         const model = String(args.model || 'dreamina-seedance-2-0-fast-260128').trim()
+        const draftTaskId = args.draft_task_id ? String(args.draft_task_id).trim() : ''
         const body = {
           model,
           prompt: args.prompt,
-          duration: Number(args.duration) > 0 ? Math.round(Number(args.duration)) : 5,
-          resolution: String(args.resolution || '720P').trim(),
+          resolution: String(args.resolution || (draftTaskId ? '1080P' : '720P')).trim(),
+        }
+        if (Number(args.duration) > 0) {
+          body.duration = Math.round(Number(args.duration))
+        } else if (!draftTaskId) {
+          body.duration = 5
         }
 
         let anchorFramePath = null
@@ -1003,8 +1016,18 @@ export function apply(ctx) {
         if (refVideos.length > 0) {
           body.reference_videos = refVideos
         }
+        const extra = {}
         if (typeof args.audio === 'boolean') {
-          body.extra = { audio: args.audio }
+          extra.audio = args.audio
+        }
+        if (typeof args.hdr === 'boolean' && args.hdr) {
+          extra.hdr = true
+        }
+        if (draftTaskId) {
+          extra.draft_task_id = draftTaskId
+        }
+        if (Object.keys(extra).length > 0) {
+          body.extra = extra
         }
         const isSeedance25I2v = imageUrl && model.toLowerCase().includes('seedance-2-5')
         if (args.ratio && !isSeedance25I2v) {
@@ -1018,11 +1041,13 @@ export function apply(ctx) {
           const form = new FormData()
           form.append('model', body.model)
           form.append('prompt', String(body.prompt || ''))
-          form.append('duration', String(body.duration))
+          if (body.duration) form.append('duration', String(body.duration))
           form.append('resolution', body.resolution)
           if (body.image_url) form.append('image_url', body.image_url)
           if (body.ratio) form.append('ratio', body.ratio)
           if (typeof args.audio === 'boolean') form.append('audio', String(args.audio))
+          if (typeof args.hdr === 'boolean' && args.hdr) form.append('hdr', 'true')
+          if (draftTaskId) form.append('draft_task_id', draftTaskId)
           for (const rv of refVideos) {
             if (/^https?:\/\//i.test(rv)) {
               form.append('reference_videos', rv)
