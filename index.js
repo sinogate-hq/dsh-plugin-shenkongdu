@@ -795,8 +795,11 @@ export function apply(ctx) {
         prompts: {
           type: 'array',
           items: { type: 'string' },
-          required: true,
-          description: '1–8 条生图提示词数组；若只传 1 条提示词并配合 count（2–4），则按同一提示词并发生成多张候选变体',
+          description: '推荐：1–8 条生图提示词数组（例如 ["场景1描述", "场景2描述"]）；若只传 1 条提示词并配合 count（2–4），则按同一提示词并发生成多张候选变体',
+        },
+        prompt: {
+          type: 'string',
+          description: '可选兼容别名：单条提示词（等效于 prompts: [prompt]，配合 count=2..4 并发抽卡）',
         },
         count: {
           type: 'number',
@@ -832,10 +835,11 @@ export function apply(ctx) {
         const apiKey = await resolveApiKey(ctx)
         if (!apiKey) return missingApiKeyGuide()
         const model = String(args.model || 'dola-seedream-5-5-261028').trim()
-        let promptList = Array.isArray(args.prompts)
-          ? args.prompts.map((p) => String(p || '').trim()).filter(Boolean)
-          : typeof args.prompts === 'string' && args.prompts.trim()
-            ? [args.prompts.trim()]
+        const rawPrompts = args.prompts ?? args.prompt
+        let promptList = Array.isArray(rawPrompts)
+          ? rawPrompts.map((p) => String(p || '').trim()).filter(Boolean)
+          : typeof rawPrompts === 'string' && rawPrompts.trim()
+            ? [rawPrompts.trim()]
             : []
         if (!promptList.length) {
           throw new Error('请至少提供 1 条生图提示词（prompts）')
