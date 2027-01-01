@@ -10,7 +10,7 @@
 # 深空渡 · DeepSeek Harness 官方插件
 
 **把 DeepSeek Harness 变成你的多模态创作台**  
-一句人话直出 **Seedream 5.5 高清图** 与 **Kling 4.0/4.5 · Seedance 2.6 · HappyWan 短视频**，内置 **AI 漫剧 / 电商视觉 / 代码评审 4 套场景 Skill**、尾帧续拍、每日用量早报与 95% 缓存不切模型看图，一把 Key 畅切全系旗舰大模型。
+一句人话直出 **Seedream / Qwen-Image 高清图** 与 **Kling · Seedance · HappyWan · Wan 短视频**，内置 **AI 漫剧 / 电商视觉 / 代码评审 4 套场景 Skill**、尾帧续拍、每日用量早报与 95% 缓存不切模型看图，一把 Key 畅切 **DeepSeek / Qwen / GLM / Kimi / MiniMax** 旗舰模型。
 
 <p>
   <a href="https://www.npmjs.com/package/@sinogate/dsh-plugin-shenkongdu">
@@ -46,11 +46,11 @@
 
 | 维度 | 原生 DeepSeek Harness | 装上 `@sinogate/dsh-plugin-shenkongdu` 后 |
 | :--- | :--- | :--- |
-| **图像创作** | 偏文本与代码，生图需切出客户端 | 聊天框直出 **Seedream 5.5 / Qwen-Image 3.0**，支持多参考图融合与**异步批量抽卡拼网格接触表** |
-| **视频生产** | 不支持 | 直连 **Kling 4.0（HDR）/ 4.5 Preview（样片转 1080P）/ Seedance 2.0–2.6 / HappyWan / Wan 3.0**，支持图生视频、**尾帧自动续拍**与 **2×2 四帧验收宫格** |
+| **图像创作** | 偏文本与代码，生图需切出客户端 | 聊天框直出 **Seedream / Qwen-Image / Wan**，支持多参考图融合与**异步批量抽卡拼网格接触表** |
+| **视频生产** | 不支持 | 直连 **Kling（含 HDR 与样片转正片）/ Seedance / HappyWan / Wan**，支持图生视频、**尾帧自动续拍**与 **2×2 四帧验收宫格** |
 | **视觉看图** | 切到视觉模型会打断主会话缓存 | 视觉外挂（`ask_model`）不切主模型直接看本地图，**主会话保持 95% 上下文缓存命中** |
 | **工作流与账单** | 需手写长提示词，无用量统计 | 内置 **AI 漫剧 / 电商视觉 / 多模型代码评审 4 套 Skill**，并支持**每日用量早报**对接 DSH 定时自动化 |
-| **模型与计费** | 单一厂商，多平台开户繁琐 | 一把 Key 预置 **DeepSeek V4.1 / Qwen4-Max / GLM-5.4 / Kimi-K3.1 / MiniMax**，长期官价折扣，微信/支付宝 ¥1 起充 |
+| **模型与计费** | 单一厂商，多平台开户繁琐 | 一把 Key 畅切 **DeepSeek / Qwen / GLM / Kimi / MiniMax** 旗舰模型，长期官价折扣，微信/支付宝 ¥1 起充 |
 
 ---
 
@@ -124,9 +124,9 @@
 | :--- | :--- |
 | **AI 漫剧双镜成片** | `“按深空渡 AI 漫剧工作流，先出 2 镜分镜表和橘猫旅人定妆图，我确认后再用 480P 尾帧续拍拼成 8 秒整片”` |
 | **电商主图批量抽卡** | `“按深空渡电商视觉工作流，并发画 2 张极简陶瓷咖啡杯清晨原木桌主图，拼网格让我挑”` |
-| **Kling 样片转正片** | `“用 kling-4.5-preview 拍一段 3 秒 480P 样片，满意后直接帮我转成 1080P 正片”` |
+| **Kling 样片转正片** | `“用可灵拍一段 3 秒 480P 样片，满意后直接帮我转成 1080P 正片”` |
 | **不切模型看图** | `“主会话别切模型，帮我看下工作区里刚导出的海报构图和文字排布有没有问题”` |
-| **多模型同题横评** | `“同时对比 DeepSeek-V4.1、Qwen4-Max 和 GLM-5.4 写一段 Rust 并发爬虫并统计耗时与估算费用”` |
+| **多模型同题横评** | `“同时对比 DeepSeek、Qwen 和 GLM 写一段 Rust 并发爬虫并统计耗时与估算费用”` |
 | **每日 AI 用量早报** | `“用深空渡拉一份近 7 天的 AI 用量早报，顺便看下当前余额”`（可直接挂到 DSH 定时自动化） |
 
 ---
@@ -135,11 +135,11 @@
 
 | 工具 / Skill 名称 | 核心用途 | 关键特性 |
 | :--- | :--- | :--- |
-| `shenkongdu_generate_image` | 文生图 / 多参考图融合编辑 | 支持 Seedream 5.5 / Qwen-Image 3.0 / Wan 2.7，本地路径直传，内置 `Idempotency-Key` 防重复扣费 |
+| `shenkongdu_generate_image` | 文生图 / 多参考图融合编辑 | 支持 Seedream / Qwen-Image / Wan，本地路径直传，内置 `Idempotency-Key` 防重复扣费 |
 | `shenkongdu_batch_generate_images` | 异步批量抽卡出图 | 一次并发生成 2–8 张图，自动落盘并拼接网格接触表（`*_grid.jpg`） |
-| `shenkongdu_generate_video` | 文生视频 / 图生视频 / 尾帧续拍 | 支持 Seedance 2.0–2.6 / Kling 4.0 & 4.5 Preview（含 HDR、样片转 1080P）/ HappyWan / Wan 3.0、100MB 本地参考视频直传与 2×2 四帧宫格 |
+| `shenkongdu_generate_video` | 文生视频 / 图生视频 / 尾帧续拍 | 支持 Kling（含 HDR、样片转正片）/ Seedance / HappyWan / Wan、100MB 本地参考视频直传与 2×2 四帧宫格 |
 | `shenkongdu_check_video_status` | 并发查询视频任务状态 | 支持单 ID 或逗号分隔多 ID 并发查询，成片就绪自动落盘并生成验收宫格 |
-| `shenkongdu_ask_model` | 跨模型专家会诊 & 视觉外挂 | 不切主会话调用 `qwen4-max` / `glm-5.4` / `kimi-k3.1-pro` 审题或看本地图（`image_paths`），保住 95% 缓存命中 |
+| `shenkongdu_ask_model` | 跨模型专家会诊 & 视觉外挂 | 不切主会话调用 Qwen / GLM / Kimi 审题或看本地图（`image_paths`），保住 95% 缓存命中 |
 | `shenkongdu_compare_models` | 多模型并发横评 | 同题并发对比 2–4 个旗舰模型（支持附加 `system` 与本地 `file_path`），输出耗时、Token 与估算费用 |
 | `shenkongdu_list_models` | 实时模型与价格目录 | 免 Key 查询当前在线对话、生图、生视频模型、公开人民币单价与官网新上架模型提醒 |
 | `shenkongdu_get_balance` | 实时余额与用量查询 | 查看可用余额、体验券余额与当前 Key 累计消费 / 限额 |
@@ -148,13 +148,13 @@
 
 ---
 
-## 🧠 预置国产旗舰模型
+## 🧠 覆盖主流旗舰模型品牌
 
-安装后在 DSH「设置 → 模型 → 深空渡 Shenkongdu」自动出现，一把 Key 随时切换：
+安装后在 DSH「设置 → 模型 → 深空渡 Shenkongdu」自动出现，一把 Key 随时切换（线上实时目录以 `shenkongdu_list_models` 或 [模型广场](https://shenkongdu.com/models) 为准）：
 
-- **对话与深度推理**：`DeepSeek-V4.1-Flash-1214` · `DeepSeek-V4-Pro` · `Qwen4-Max` · `Qwen3.8-Max` · `Qwen3.6-Flash` · `GLM-5.4` · `Kimi-K3.1-Pro` · `MiniMax-M4` · `MiniMax-M3.1-Flash`（均支持多模态视觉输入）
-- **图像生成与编辑**：`Seedream 5.5` · `Seedream 5.0 Flash` · `Qwen-Image 3.0` · `Wan 2.7`
-- **视频生成与续拍**：`Seedance 2.6 / 2.5 / 2.0` · `Kling 4.0 / 4.5 Preview` · `HappyWan` · `Wan 3.0`
+- **对话与深度推理**：**DeepSeek** · **Qwen** · **GLM** · **Kimi** · **MiniMax**
+- **图像生成与编辑**：**Seedream** · **Qwen-Image** · **Wan** · **Z-Image**
+- **视频生成与续拍**：**Kling** · **Seedance** · **HappyWan** · **Wan**
 
 ---
 
