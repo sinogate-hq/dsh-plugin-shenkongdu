@@ -1,7 +1,7 @@
 {
   "name": "@sinogate/dsh-plugin-shenkongdu",
-  "version": "0.4.1",
-  "description": "深空渡（Shenkongdu）DeepSeek Harness 插件：一键接入 DeepSeek V4.1、Qwen4-Max、GLM-5.4、Kimi-K3.1-Pro 等国产旗舰模型，内置跨模型视觉会诊、多参考图与异步批量生图、视频尾帧续拍与并发渲染、四帧验收宫格及原生 Agent Skill。",
+  "version": "0.4.2",
+  "description": "深空渡多模态创作与全模型插件：一套 Key 接入 Seedream 5.5 批量生图、Kling 4.0/4.5 & Seedance 2.6 & HappyWan 尾帧续拍视频，及全系旗舰对话模型；内置不切模型看图外挂、AI 漫剧/电商视觉/代码评审 4 套 Skill 与每日用量早报，注册即赠体验券。",
   "license": "MIT",
   "type": "module",
   "main": "index.js",
