@@ -364,7 +364,34 @@ async function fetchJson(url, options = {}) {
     data = { raw: text }
   }
   if (!res.ok) {
-    const msg = data?.error?.message || data?.message || `HTTP ${res.status}`
+    const code = String(data?.error?.code || data?.code || '').trim().toLowerCase()
+    const msg = String(data?.error?.message || data?.message || `HTTP ${res.status}`).trim()
+    if (res.status === 401 || code === 'invalid_api_key' || code === 'unauthorized') {
+      throw new Error(
+        `深空渡 API Key 无效或未保存（HTTP 401：${msg}）。请打开 DSH 左侧「设置 → 模型 → 深空渡 Shenkongdu」，确认已粘贴完整的 skd-... 密钥（前后无空格）并点击保存，或前往 https://shenkongdu.com/app/keys?utm_source=dsh 重新创建。[重要：请立即停止重试，并将上述排查步骤展示给用户。]`,
+      )
+    }
+    if (
+      res.status === 402 ||
+      code === 'insufficient_quota' ||
+      code === 'insufficient_balance' ||
+      code === 'key_budget_exceeded' ||
+      (res.status === 429 && /quota|balance|credit|budget|余额|额度/i.test(msg))
+    ) {
+      throw new Error(
+        `深空渡余额不足或当前 Key 额度已用完（${code || res.status}：${msg}）。请前往 https://shenkongdu.com/app/credits?utm_source=dsh 充值（微信/支付宝 ¥1 起充），或在 API Keys 页面调高该 Key 的消费上限。[重要：余额不足属于终态错误，严禁自动重试！请立即停止并向用户展示上方可点击充值链接。]`,
+      )
+    }
+    if (code === 'content_policy_violation' || /content_policy_violation/i.test(msg)) {
+      throw new Error(
+        `上游内容安全审核未通过（本次未扣费）：${msg}。请调整提示词或参考图后再试，切勿原样重复提交。`,
+      )
+    }
+    if (code === 'reference_image_download_failed' || /reference_image_download_failed/i.test(msg)) {
+      throw new Error(
+        `上游拉取外链参考图失败（可能被防盗链拦截或超时）：${msg}。请优先直接传入工作区内的本地图片路径（由插件直接读取上传），避免使用第三方网页外链。`,
+      )
+    }
     throw new Error(`Shenkongdu API error (${res.status}): ${msg}`)
   }
   return data
