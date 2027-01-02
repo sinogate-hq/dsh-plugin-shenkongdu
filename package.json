@@ -1,6 +1,6 @@
 {
   "name": "@sinogate/dsh-plugin-shenkongdu",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "深空渡多模态创作与全模型插件：一套 Key 接入 Seedream / Qwen-Image 批量生图、Kling / Seedance / HappyWan / Wan 尾帧续拍视频，及 DeepSeek / Qwen / GLM / Kimi / MiniMax 旗舰模型；内置不切模型看图外挂、AI 漫剧/电商视觉/代码评审 4 套 Skill 与每日用量早报，注册即赠体验券。",
   "license": "MIT",
   "type": "module",

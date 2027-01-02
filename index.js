@@ -320,27 +320,34 @@ function formatCapabilitiesZh(catalog) {
   return parts.join('，')
 }
 
+function sanitizeApiKey(raw) {
+  let v = String(raw || '').trim()
+  if (!v) return ''
+  v = v.replace(/^Bearer\s+/i, '').trim()
+  v = v.replace(/^["'`]+|["'`]+$/g, '').trim()
+  return v
+}
+
 async function resolveApiKey(ctx) {
   try {
     const credentials = ctx.get?.('credentials')
     if (credentials?.resolve) {
       const hit = await credentials.resolve('SHENKONGDU_API_KEY')
-      if (hit?.value && String(hit.value).trim()) {
-        return String(hit.value).trim()
-      }
+      const cleaned = sanitizeApiKey(hit?.value)
+      if (cleaned) return cleaned
     }
   } catch {
     // fallback to process.env
   }
-  return (process.env.SHENKONGDU_API_KEY || '').trim()
+  return sanitizeApiKey(process.env.SHENKONGDU_API_KEY)
 }
 
 function missingApiKeyGuide() {
   return [
     '尚未配置深空渡 API Key，按以下 3 步约 10 秒即可免费体验（新注册赠 ¥1 体验券，支持微信/支付宝 ¥1 起充与对公发票）：',
-    '1. 前往 https://shenkongdu.com/app/keys?utm_source=dsh 微信或邮箱注册并创建一把 API Key（`skd-...`）',
-    '2. 在 DSH 左侧进入「设置 → 模型 → 深空渡 Shenkongdu」，粘贴密钥并保存（或设置环境变量 `SHENKONGDU_API_KEY`）',
-    '3. 回到对话重新发起即可使用全部国产旗舰模型及生图、批量出图、生视频与跨模型看图工具',
+    '1. 前往 https://shenkongdu.com/app/keys?utm_source=dsh 微信或邮箱注册并创建 API Key（请复制完整 `skd-...` 密钥，切勿只复制列表脱敏短前缀）',
+    '2. 在 DSH 左侧进入「设置 → 模型 → 深空渡 Shenkongdu」，粘贴完整密钥并点击保存（或设置环境变量 `SHENKONGDU_API_KEY`）',
+    '3. 回到对话后，记得在输入框右下角把模型切换为「深空渡 Shenkongdu」下的模型即可畅用全系对话、生图、批量出图与生视频工具',
     '',
     '[重要：请将以上 3 步开通指引与可点击链接原样展示给用户，不要省略网址。]',
   ].join('\n')
@@ -367,8 +374,14 @@ async function fetchJson(url, options = {}) {
     const code = String(data?.error?.code || data?.code || '').trim().toLowerCase()
     const msg = String(data?.error?.message || data?.message || `HTTP ${res.status}`).trim()
     if (res.status === 401 || code === 'invalid_api_key' || code === 'unauthorized') {
+      const authHeader = String(options?.headers?.Authorization || options?.headers?.authorization || '')
+      const sentKey = sanitizeApiKey(authHeader)
+      const looksLikePrefix = /^skd-[0-9a-f]{6,12}…?$/i.test(sentKey) || (sentKey.length > 0 && sentKey.length <= 18)
+      const detail = looksLikePrefix
+        ? `检测到你粘贴的似乎是控制台列表里的脱敏短前缀（${sentKey}），不是完整密钥。`
+        : `深空渡 API Key 无效或未保存（HTTP 401：${msg}）。`
       throw new Error(
-        `深空渡 API Key 无效或未保存（HTTP 401：${msg}）。请打开 DSH 左侧「设置 → 模型 → 深空渡 Shenkongdu」，确认已粘贴完整的 skd-... 密钥（前后无空格）并点击保存，或前往 https://shenkongdu.com/app/keys?utm_source=dsh 重新创建。[重要：请立即停止重试，并将上述排查步骤展示给用户。]`,
+        `${detail}请前往 https://shenkongdu.com/app/keys?utm_source=dsh 点击「复制完整 Key」（或新建一把），回到 DSH 左侧「设置 → 模型 → 深空渡 Shenkongdu」粘贴保存，并在对话框右下角切换到深空渡模型。[重要：请立即停止重试，并将上述排查步骤展示给用户。]`,
       )
     }
     if (
